@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import { WorkloadPlaceholder } from "@/features/workload/workload-placeholder";
+import { WorkloadWorkspace } from "@/features/workload/workload-workspace";
 
 export const metadata: Metadata = {
-  title: "Workload Intake",
+  title: "Configure Workloads",
   description:
-    "Configure or describe your LLM workload to model token costs and optimization opportunities.",
+    "Configure your AI workloads, models, token volumes, and optimization assumptions.",
 };
 
 export default function WorkloadPage() {
-  return <WorkloadPlaceholder />;
+  return <WorkloadWorkspace />;
 }

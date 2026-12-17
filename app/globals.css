@@ -105,3 +105,33 @@
     linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
   background-size: 48px 48px;
 }
+
+.bg-dot-grid {
+  background-image: radial-gradient(
+    rgba(148, 163, 184, 0.16) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+}
+
+.surface-interactive {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.surface-interactive:hover {
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface-interactive {
+    transition: none;
+  }
+
+  .surface-interactive:hover {
+    transform: none;
+  }
+}

@@ -36,7 +36,7 @@ export function SiteHeader() {
             href={ROUTES.workload}
             className={cn(
               buttonVariants({ size: "sm" }),
-              "h-9 rounded-lg bg-teal-500 px-3.5 text-xs font-semibold text-slate-950 shadow-sm shadow-teal-500/20 hover:bg-teal-400 sm:text-sm"
+              "h-9 rounded-lg bg-teal-500 px-3.5 text-xs font-semibold text-slate-950 shadow-sm shadow-teal-500/20 transition-all duration-150 hover:bg-teal-400 active:translate-y-px motion-reduce:transition-none sm:text-sm"
             )}
           >
             Analyse my AI costs

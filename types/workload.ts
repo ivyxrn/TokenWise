@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProviderId } from "@/lib/providers";
 
 export const workloadTaskTypeSchema = z.enum([
   "chat",
@@ -22,6 +23,33 @@ export const workloadInputSchema = z.object({
 });
 
 export type WorkloadInput = z.infer<typeof workloadInputSchema>;
+
+export type WorkloadCategory =
+  | "chat"
+  | "classification-extraction"
+  | "summarisation"
+  | "code-generation"
+  | "rag-qa"
+  | "agentic-multistep";
+
+export type QualityRequirement =
+  | "must-stay-frontier"
+  | "good-enough"
+  | "cheapest-that-works";
+
+export interface WorkloadConfig {
+  id: string;
+  name: string;
+  provider: ProviderId;
+  model: string;
+  requestsPerMonth: number;
+  avgInputTokens: number;
+  avgOutputTokens: number;
+  taskType: WorkloadCategory;
+  qualityRequirement: QualityRequirement;
+  repeatedPrefixPercentage: number;
+  batchableRequestsPercentage: number;
+}
 
 export interface OptimizationRecommendation {
   id: string;

@@ -10,6 +10,7 @@ import {
 const STEPS = [
   {
     number: "01",
+    tag: "INTAKE",
     title: "Capture your workload",
     description:
       "Start with structured volume parameters or describe your AI feature in plain English—such as request frequency, prompt length, and output size.",
@@ -17,6 +18,7 @@ const STEPS = [
   },
   {
     number: "02",
+    tag: "MODELING",
     title: "Model token economics deterministically",
     description:
       "TokenWise runs transparent, repeatable calculations across input tokens, output tokens, and prompt-caching assumptions—never guesswork.",
@@ -24,6 +26,7 @@ const STEPS = [
   },
   {
     number: "03",
+    tag: "REPORTING",
     title: "Review & share optimization levers",
     description:
       "Inspect model-tiering, caching, and prompt-efficiency trade-offs in a clean breakdown and share the persisted report link with your team.",
@@ -57,15 +60,15 @@ export function HowItWorksSection() {
             return (
               <Card
                 key={step.number}
-                className="border-white/[0.08] bg-[#0b111e] ring-0 transition-colors hover:border-teal-500/30"
+                className="surface-interactive border-white/[0.08] bg-[#0b111e] ring-0 hover:border-teal-500/35 hover:bg-[#0d1526] hover:shadow-[0_14px_32px_-16px_rgba(20,184,166,0.2)]"
               >
                 <CardHeader className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <div className="flex size-10 items-center justify-center rounded-lg border border-teal-500/20 bg-teal-500/10 text-teal-300">
+                    <div className="flex size-10 items-center justify-center rounded-lg border border-teal-500/20 bg-teal-500/10 text-teal-300 transition-colors duration-150 group-hover/card:border-teal-400/40 group-hover/card:text-teal-200 motion-reduce:transition-none">
                       <Icon className="size-5" />
                     </div>
-                    <span className="font-mono text-xs text-slate-500">
-                      STEP {step.number}
+                    <span className="font-mono text-[11px] tracking-wider text-slate-400">
+                      {step.number} · {step.tag}
                     </span>
                   </div>
                   <CardTitle className="text-lg text-slate-100">
