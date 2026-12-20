@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { parseWorkloadRequestSchema } from "@/features/workload/extraction-schemas";
 import {
+  InMemoryDevBudgetGuard,
+  UnconfiguredDurableBudgetGuard,
   createBudgetGuard,
   type DailyBudgetGuard,
 } from "@/lib/ai/budget-guard";
@@ -19,10 +21,30 @@ const initialEnv = getRuntimeGuardEnv();
 const defaultRateLimiter = new FixedWindowRateLimiter(
   initialEnv.AI_INTAKE_RATE_LIMIT_PER_MIN
 );
-const defaultBudgetGuard = createBudgetGuard({
-  nodeEnv: process.env.NODE_ENV,
-  dailyLimit: initialEnv.AI_INTAKE_DAILY_LIMIT,
-});
+const defaultDevFallbackGuard = new InMemoryDevBudgetGuard(
+  initialEnv.AI_INTAKE_DAILY_LIMIT
+);
+
+function resolveBudgetGuard(deps: ParseRouteDependencies): DailyBudgetGuard {
+  if (deps.budgetGuard) {
+    return deps.budgetGuard;
+  }
+
+  const env = getRuntimeGuardEnv();
+  const guard = createBudgetGuard({
+    nodeEnv: process.env.NODE_ENV,
+    dailyLimit: env.AI_INTAKE_DAILY_LIMIT,
+    dailyBudgetCents: env.AI_INTAKE_DAILY_BUDGET_CENTS,
+    modelId: env.GEMINI_MODEL,
+    resolveSupabaseFromEnv: true,
+  });
+
+  if (!guard.isDurable && !(guard instanceof UnconfiguredDurableBudgetGuard)) {
+    return defaultDevFallbackGuard;
+  }
+
+  return guard;
+}
 
 export interface ParseRouteDependencies {
   rateLimiter?: FixedWindowRateLimiter;
@@ -37,7 +59,7 @@ export async function handleParseWorkloadPost(
 ): Promise<NextResponse> {
   const env = getRuntimeGuardEnv();
   const rateLimiter = deps.rateLimiter ?? defaultRateLimiter;
-  const budgetGuard = deps.budgetGuard ?? defaultBudgetGuard;
+  const budgetGuard = resolveBudgetGuard(deps);
   const trustProxyHeaders =
     deps.trustProxyHeaders ?? env.TRUSTED_PROXY_HEADERS;
 
@@ -94,20 +116,41 @@ export async function handleParseWorkloadPost(
 
   const budgetCheck = await budgetGuard.checkAndReserve();
   if (!budgetCheck.allowed) {
-    const isUnconfigured =
-      budgetCheck.reason === "durable_budget_unconfigured";
+    if (budgetCheck.reason === "durable_budget_unconfigured") {
+      return NextResponse.json(
+        {
+          error: {
+            code: "BUDGET_GUARD_UNCONFIGURED",
+            message:
+              "AI intake is temporarily unavailable until durable daily spend controls are connected. You can configure your workload manually instead.",
+          },
+        },
+        { status: 503 }
+      );
+    }
+
+    if (budgetCheck.reason === "durable_budget_unavailable") {
+      return NextResponse.json(
+        {
+          error: {
+            code: "BUDGET_GUARD_UNAVAILABLE",
+            message:
+              "AI intake is temporarily unavailable because daily spend controls could not be verified. You can configure your workload manually instead.",
+          },
+        },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json(
       {
         error: {
-          code: isUnconfigured
-            ? "BUDGET_GUARD_UNCONFIGURED"
-            : "DAILY_LIMIT_REACHED",
-          message: isUnconfigured
-            ? "AI intake is temporarily unavailable until durable daily spend controls are connected. You can configure your workload manually instead."
-            : "Daily AI intake request limit reached. You can configure your workload manually instead.",
+          code: "DAILY_LIMIT_REACHED",
+          message:
+            "Daily AI intake limit reached. Please try again tomorrow (UTC) or configure your workload manually instead.",
         },
       },
-      { status: isUnconfigured ? 503 : 429 }
+      { status: 429 }
     );
   }
 

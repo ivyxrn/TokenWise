@@ -3,6 +3,7 @@ import { z } from "zod";
 export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 export const DEFAULT_RATE_LIMIT_PER_MIN = 5;
 export const DEFAULT_DAILY_REQUEST_LIMIT = 50;
+export const DEFAULT_DAILY_BUDGET_CENTS = 500;
 export const DEFAULT_REPORT_CREATE_RATE_LIMIT_PER_MIN = 10;
 export const DEFAULT_REPORT_READ_RATE_LIMIT_PER_MIN = 30;
 
@@ -52,6 +53,7 @@ export const envSchema = z.object({
   GEMINI_MODEL: z.string().min(1).default(DEFAULT_GEMINI_MODEL),
   AI_INTAKE_RATE_LIMIT_PER_MIN: optionalPositiveInt(DEFAULT_RATE_LIMIT_PER_MIN),
   AI_INTAKE_DAILY_LIMIT: optionalPositiveInt(DEFAULT_DAILY_REQUEST_LIMIT),
+  AI_INTAKE_DAILY_BUDGET_CENTS: optionalPositiveInt(DEFAULT_DAILY_BUDGET_CENTS),
   REPORT_CREATE_RATE_LIMIT_PER_MIN: optionalPositiveInt(
     DEFAULT_REPORT_CREATE_RATE_LIMIT_PER_MIN
   ),
@@ -87,6 +89,8 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     AI_INTAKE_RATE_LIMIT_PER_MIN:
       source.AI_INTAKE_RATE_LIMIT_PER_MIN || undefined,
     AI_INTAKE_DAILY_LIMIT: source.AI_INTAKE_DAILY_LIMIT || undefined,
+    AI_INTAKE_DAILY_BUDGET_CENTS:
+      source.AI_INTAKE_DAILY_BUDGET_CENTS || undefined,
     REPORT_CREATE_RATE_LIMIT_PER_MIN:
       source.REPORT_CREATE_RATE_LIMIT_PER_MIN || undefined,
     REPORT_READ_RATE_LIMIT_PER_MIN:
@@ -115,6 +119,8 @@ export function getRuntimeGuardEnv(
     AI_INTAKE_RATE_LIMIT_PER_MIN:
       source.AI_INTAKE_RATE_LIMIT_PER_MIN || undefined,
     AI_INTAKE_DAILY_LIMIT: source.AI_INTAKE_DAILY_LIMIT || undefined,
+    AI_INTAKE_DAILY_BUDGET_CENTS:
+      source.AI_INTAKE_DAILY_BUDGET_CENTS || undefined,
     REPORT_CREATE_RATE_LIMIT_PER_MIN:
       source.REPORT_CREATE_RATE_LIMIT_PER_MIN || undefined,
     REPORT_READ_RATE_LIMIT_PER_MIN:

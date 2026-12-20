@@ -42,6 +42,7 @@ All Gemini calls are mocked via an injectable `GeminiInteractionsClient` stub—
   - Upstream Gemini rate limits, timeouts, and network errors return sanitized fallback errors (`429`, `504`, `502`) without leaking API keys or stack traces.
   - Rate limiter enforces per-client caps and ignores untrusted `X-Forwarded-For` headers when `trustProxyHeaders` is `false`.
   - Production `UnconfiguredDurableBudgetGuard` fails safely with HTTP `503` rather than pretending an in-memory counter enforces a `$5/day` cap.
+  - `SupabaseDurableBudgetGuard` (`reserve_ai_daily_budget` RPC) persists counts across separate serverless guard instances, prevents concurrent `Promise.all` bursts from bypassing daily request or `$5.00/day` (`500`-cent) limits, computes conservative catalog-based worst-case request cost cents (`estimateMaxGeminiRequestCostCents`), and fails closed (`503 BUDGET_GUARD_UNAVAILABLE`) with sanitized code/status-only logs when the DB is unreachable (mocked Supabase RPC client in unit tests; live PostgreSQL `FOR UPDATE` concurrency requires running migration `202612200002_create_ai_daily_usage.sql` in Supabase).
 - **Draft conversion:** Confirmed extracted items convert cleanly to `WorkloadDraft` while preserving missing values as empty strings.
 
 ### 4. [`tests/model-catalog.test.ts`](file:///c:/Users/IVY%20MAITI/OneDrive/Desktop/TokenWise/tests/model-catalog.test.ts)

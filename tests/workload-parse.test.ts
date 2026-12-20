@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
 import {
   extractedWorkloadToDraft,
   workloadExtractionResponseSchema,
@@ -6,9 +7,12 @@ import {
 } from "@/features/workload/extraction-schemas";
 import {
   InMemoryDevBudgetGuard,
+  SupabaseDurableBudgetGuard,
   UnconfiguredDurableBudgetGuard,
   createBudgetGuard,
+  estimateMaxGeminiRequestCostCents,
 } from "@/lib/ai/budget-guard";
+import { parseEnv } from "@/lib/env";
 import {
   WorkloadParseError,
   extractWorkloadsFromDescription,
@@ -523,5 +527,233 @@ describe("POST /api/workload/parse handler and security controls", () => {
     expect(response.status).toBe(503);
     const json = (await response.json()) as { error: { code: string } };
     expect(json.error.code).toBe("BUDGET_GUARD_UNCONFIGURED");
+  });
+
+  it("computes conservative worst-case request cost cents from catalog pricing", () => {
+    // gemini-4-hydrogen: 2,500 * $1.50/1M + 4,096 * $7.50/1M = $0.03447 -> 4 cents
+    expect(estimateMaxGeminiRequestCostCents("gemini-4-hydrogen")).toBe(4);
+    expect(estimateMaxGeminiRequestCostCents("unknown-custom-model")).toBe(10);
+    expect(parseEnv({}).AI_INTAKE_DAILY_BUDGET_CENTS).toBe(500);
+    expect(
+      parseEnv({ AI_INTAKE_DAILY_BUDGET_CENTS: "250" }).AI_INTAKE_DAILY_BUDGET_CENTS
+    ).toBe(250);
+  });
+
+  it("persists daily usage across separate serverless instances and prevents concurrent race bypasses", async () => {
+    // Simulate shared serialized PostgreSQL row (`FOR UPDATE` in reserve_ai_daily_budget)
+    const ledger = new Map<
+      string,
+      { request_count: number; estimated_spend_cents: number }
+    >();
+    let lockChain = Promise.resolve();
+
+    const makeMockSupabaseClient = () =>
+      ({
+        rpc: vi.fn((fnName: string, args: Record<string, unknown>) => {
+          expect(fnName).toBe("reserve_ai_daily_budget");
+          const run = lockChain.then(async () => {
+            // Yield microtask to overlap concurrent callers before atomic lock check
+            await Promise.resolve();
+            const key = String(args.p_usage_date);
+            const maxReq = Number(args.p_max_requests);
+            const maxCents = Number(args.p_max_spend_cents);
+            const reqCost = Number(args.p_request_cost_cents);
+
+            const current = ledger.get(key) ?? {
+              request_count: 0,
+              estimated_spend_cents: 0,
+            };
+
+            if (
+              current.request_count + 1 > maxReq ||
+              current.estimated_spend_cents + reqCost > maxCents
+            ) {
+              return {
+                data: [
+                  {
+                    allowed: false,
+                    reason: "daily_limit_reached",
+                    request_count: current.request_count,
+                    estimated_spend_cents: current.estimated_spend_cents,
+                  },
+                ],
+                error: null,
+                status: 200,
+              };
+            }
+
+            const updated = {
+              request_count: current.request_count + 1,
+              estimated_spend_cents: current.estimated_spend_cents + reqCost,
+            };
+            ledger.set(key, updated);
+
+            return {
+              data: [
+                {
+                  allowed: true,
+                  reason: null,
+                  request_count: updated.request_count,
+                  estimated_spend_cents: updated.estimated_spend_cents,
+                },
+              ],
+              error: null,
+              status: 200,
+            };
+          });
+          lockChain = run.then(
+            () => undefined,
+            () => undefined
+          );
+          return run;
+        }),
+      }) as unknown as SupabaseClient;
+
+    // 1. Instance A reserves 2 requests, then restarts into Instance B (shared DB ledger persists)
+    const guardInstanceA = createBudgetGuard({
+      nodeEnv: "production",
+      dailyLimit: 5,
+      dailyBudgetCents: 500,
+      modelId: "gemini-4-hydrogen",
+      supabaseClient: makeMockSupabaseClient(),
+    });
+    expect(guardInstanceA).toBeInstanceOf(SupabaseDurableBudgetGuard);
+
+    const fixedNow = new Date("2026-12-20T10:00:00.000Z");
+    expect((await guardInstanceA.checkAndReserve(fixedNow)).allowed).toBe(true);
+    expect((await guardInstanceA.checkAndReserve(fixedNow)).allowed).toBe(true);
+
+    // Simulated new serverless instance with fresh memory reads same persistent DB state
+    const guardInstanceB = createBudgetGuard({
+      nodeEnv: "production",
+      dailyLimit: 5,
+      dailyBudgetCents: 500,
+      modelId: "gemini-4-hydrogen",
+      supabaseClient: makeMockSupabaseClient(),
+    });
+
+    let geminiCalls = 0;
+    const mockGemini: GeminiInteractionsClient = {
+      interactions: {
+        create: async () => {
+          geminiCalls += 1;
+          return {
+            output_text: JSON.stringify({
+              workloads: [createValidExtractedWorkload()],
+            }),
+          };
+        },
+      },
+    };
+
+    // Fire 10 concurrent requests; only 3 remaining slots should succeed before dailyLimit=5 blocks
+    const concurrentResults = await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        handleParseWorkloadPost(
+          new Request("http://localhost/api/workload/parse", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ description: `Workload ${idx}` }),
+          }),
+          {
+            rateLimiter: new FixedWindowRateLimiter(100),
+            budgetGuard: {
+              isDurable: guardInstanceB.isDurable,
+              checkAndReserve: () => guardInstanceB.checkAndReserve(fixedNow),
+            },
+            extractOptions: { client: mockGemini },
+          }
+        )
+      )
+    );
+
+    const statuses = concurrentResults.map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(3);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(7);
+    expect(geminiCalls).toBe(3);
+
+    // 2. Dollar spend ceiling stops requests even if request count limit is much higher
+    const spendCappedGuard = createBudgetGuard({
+      nodeEnv: "production",
+      dailyLimit: 200,
+      dailyBudgetCents: 15, // allows 3 * 4c = 12c, rejects 4th (16c > 15c)
+      modelId: "gemini-4-hydrogen",
+      supabaseClient: makeMockSupabaseClient(),
+    });
+    const nextDay = new Date("2026-12-21T10:00:00.000Z");
+    expect((await spendCappedGuard.checkAndReserve(nextDay)).allowed).toBe(true);
+    expect((await spendCappedGuard.checkAndReserve(nextDay)).allowed).toBe(true);
+    expect((await spendCappedGuard.checkAndReserve(nextDay)).allowed).toBe(true);
+    const overSpend = await spendCappedGuard.checkAndReserve(nextDay);
+    expect(overSpend.allowed).toBe(false);
+    expect(overSpend.reason).toBe("daily_limit_reached");
+  });
+
+  it("fails closed without calling Gemini when the durable Supabase spend ledger errors or is unreachable", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failingClient = {
+        rpc: vi.fn(async () => ({
+          data: null,
+          status: 503,
+          error: {
+            code: "PGRST202",
+            message:
+              "sensitive detail https://secret-host.supabase.co sb_secret_exposed",
+          },
+        })),
+      } as unknown as SupabaseClient;
+
+      let geminiCalled = false;
+      const guard = createBudgetGuard({
+        nodeEnv: "production",
+        dailyLimit: 50,
+        dailyBudgetCents: 500,
+        supabaseClient: failingClient,
+      });
+
+      const response = await handleParseWorkloadPost(
+        new Request("http://localhost/api/workload/parse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            description: "Secret customer workload prompt",
+          }),
+        }),
+        {
+          rateLimiter: new FixedWindowRateLimiter(10),
+          budgetGuard: guard,
+          extractOptions: {
+            client: {
+              interactions: {
+                create: async () => {
+                  geminiCalled = true;
+                  return { output_text: "{}" };
+                },
+              },
+            },
+          },
+        }
+      );
+
+      expect(geminiCalled).toBe(false);
+      expect(response.status).toBe(503);
+      const bodyText = await response.text();
+      expect(bodyText).toContain("BUDGET_GUARD_UNAVAILABLE");
+      expect(bodyText).toContain("configure your workload manually instead");
+      expect(bodyText).not.toContain("PGRST202");
+      expect(bodyText).not.toContain("secret-host");
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const logged = errorSpy.mock.calls[0].map(String).join(" ");
+      expect(logged).toContain("ai_budget.reserve");
+      expect(logged).toContain("PGRST202");
+      expect(logged).toContain("503");
+      expect(logged).not.toContain("secret-host");
+      expect(logged).not.toContain("sb_secret_");
+      expect(logged).not.toContain("Secret customer workload prompt");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
