@@ -6,6 +6,10 @@ This document defines the prompt architecture used by TokenWise for Feature 2 (P
 
 ## 1. System Prompt
 
+> **Dynamic Runtime Injection (`lib/ai/prompts.ts`):** At runtime, `WORKLOAD_EXTRACTION_SYSTEM_PROMPT` does **not** send the frozen Milestone 2 example model list shown below. Instead, `formatCatalogForPrompt()` dynamically reads `PROVIDER_CATALOG` (`lib/providers.ts`), which is derived from `MODEL_CATALOG` (`lib/model-catalog.ts`: **42 total catalog models across 7 providers**, injecting the **28 non-deprecated/non-retired models** at runtime after filtering out 10 `deprecated` and 4 `retired` legacy entries), alongside live `WORKLOAD_TASK_OPTIONS` and `QUALITY_REQUIREMENT_OPTIONS`.
+
+### Historical Milestone 2 Prompt Snapshot (Illustrative Structure Only)
+
 ```text
 You are a workload information extraction assistant for TokenWise. Extract only information supported by the user's description. Never invent request volumes, token counts, model names or percentages. Mark uncertain or missing values appropriately. Do not calculate API costs or make model recommendations.
 
@@ -104,6 +108,6 @@ Enforced via Gemini Interactions API `response_format` (`mime_type: "application
 ## 5. Design Rationale
 
 - **Anti-fabrication guardrails:** Explicit negative constraints prevent Gemini from inventing plausible request volumes, token counts, or percentages to satisfy schema completeness.
-- **Deterministic boundary separation:** Prohibiting cost calculations and model recommendations inside the prompt keeps Gemini strictly in a natural-language parsing role, preserving deterministic pricing math for the upcoming cost engine.
+- **Deterministic boundary separation:** Prohibiting cost calculations and model recommendations inside the prompt keeps Gemini strictly in a natural-language parsing role, preserving deterministic pricing math for the TypeScript cost engine in [`lib/cost-engine/`](file:///c:/Users/IVY%20MAITI/OneDrive/Desktop/TokenWise/lib/cost-engine/analyze-workloads.ts).
 - **Prompt injection boundary:** Wrapping user input in `<workload_description>` tags and enforcing `temperature: 0` plus Zod validation ensures untrusted text cannot override schema or catalog constraints.
 - **Catalog synchronization:** Generating the catalog list dynamically from `PROVIDER_CATALOG` ensures prompt instructions never drift from the TypeScript provider/model registry.
