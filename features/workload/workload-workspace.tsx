@@ -371,7 +371,11 @@ export function WorkloadWorkspace() {
             onBackToEdit={() => setMode("edit")}
           />
         ) : (
-          <div ref={manualSectionRef} className="space-y-4">
+          <div
+            ref={manualSectionRef}
+            id="manual-workload-form"
+            className="scroll-mt-20 space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-xs tracking-wider text-slate-400 uppercase">
                 Option B · Manual Workload Configuration

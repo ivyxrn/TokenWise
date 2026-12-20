@@ -7,6 +7,7 @@ TokenWise stores immutable cost report snapshots in `public.reports` and validat
 Configure these server-only values in `.env.local` (never prefix `SUPABASE_SERVICE_ROLE_KEY` with `NEXT_PUBLIC_`):
 
 ```bash
+# Root Supabase project URL only (do NOT append /rest/v1/)
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 ```
@@ -18,9 +19,11 @@ REPORT_CREATE_RATE_LIMIT_PER_MIN=10
 REPORT_READ_RATE_LIMIT_PER_MIN=30
 ```
 
-## 2. Apply the migration
+## 2. Apply the migrations
 
-Apply [202612170001_create_reports_table.sql](./migrations/202612170001_create_reports_table.sql) to your Supabase project using either:
+Apply both SQL migrations in order to your Supabase project:
+1. [202612170001_create_reports_table.sql](./migrations/202612170001_create_reports_table.sql)
+2. [202612200001_grant_service_role_reports.sql](./migrations/202612200001_grant_service_role_reports.sql)
 
 ### Option A: Supabase CLI
 
@@ -32,8 +35,9 @@ supabase db push
 ### Option B: Supabase Dashboard SQL Editor
 
 1. Open your Supabase project -> **SQL Editor**.
-2. Paste the contents of `supabase/migrations/202612170001_create_reports_table.sql` and run it.
-3. Verify in **Authentication -> Policies** (or **Database -> Tables**) that `public.reports` has RLS enabled (`force row level security`) with no public policies.
+2. Run `supabase/migrations/202612170001_create_reports_table.sql` (if not already applied).
+3. Run `supabase/migrations/202612200001_grant_service_role_reports.sql`.
+4. Verify in **Authentication -> Policies** (or **Database -> Tables**) that `public.reports` has RLS enabled (`force row level security`), no public policies for `anon`/`authenticated`, and explicit `SELECT`/`INSERT`/`UPDATE` grants for `service_role`.
 
 ## 3. Verify persistence status
 

@@ -8,7 +8,7 @@ import {
   analyzeWorkloadRequestSchema,
   type ValidatedCostCalculationOptionsInput,
 } from "@/lib/cost-engine/schemas";
-import { getServerEnv } from "@/lib/env";
+import { getRuntimeGuardEnv } from "@/lib/env";
 import { getUnconfiguredEnterpriseEntitlement } from "@/lib/model-selection";
 import {
   ASSUMED_COMMITTED_CAPACITY_DISCOUNT_RATE,
@@ -102,7 +102,7 @@ export async function handleAnalyzeWorkloadPost(
   request: Request,
   deps: AnalyzeWorkloadRouteDependencies = {}
 ): Promise<NextResponse> {
-  const env = getServerEnv();
+  const env = getRuntimeGuardEnv();
   const rateLimiter = deps.rateLimiter ?? defaultAnalyzeRateLimiter;
   const trustProxyHeaders =
     deps.trustProxyHeaders ?? env.TRUSTED_PROXY_HEADERS;

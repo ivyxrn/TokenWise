@@ -616,4 +616,73 @@ describe("Milestone D — Report Tokens, Persistence & Security", () => {
       expect(revokeResult.ok).toBe(true);
     }
   });
+
+  it("rejects SUPABASE_URL containing /rest/v1/ or subpaths with a clear configuration error", () => {
+    expect(() =>
+      parseEnv({
+        SUPABASE_URL: "https://example.supabase.co/rest/v1/",
+        SUPABASE_SERVICE_ROLE_KEY: "sb_secret_dummy",
+      })
+    ).toThrow(/root Supabase project URL/i);
+
+    expect(() =>
+      parseEnv({
+        SUPABASE_URL: "https://example.supabase.co/rest/v1",
+        SUPABASE_SERVICE_ROLE_KEY: "sb_secret_dummy",
+      })
+    ).toThrow(/root Supabase project URL/i);
+
+    const validParsed = parseEnv({
+      SUPABASE_URL: "https://example.supabase.co/",
+      SUPABASE_SERVICE_ROLE_KEY: "sb_secret_dummy",
+    });
+    expect(validParsed.SUPABASE_URL).toBe("https://example.supabase.co/");
+  });
+
+  it("logs only error code and HTTP status on Supabase failures without leaking URLs, keys, or report data", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failingClient = {
+        from: vi.fn(() => ({
+          insert: vi.fn(async () => ({
+            status: 403,
+            error: {
+              code: "42501",
+              message:
+                "permission denied at https://secret-project.supabase.co with sb_secret_never_log",
+              details: "Customer Support Assistant sensitive details",
+            },
+          })),
+        })),
+      } as unknown as SupabaseClient;
+
+      const failingRepo = new SupabaseReportsRepository(failingClient);
+      const response = await handleCreateReportPost(
+        new Request("https://tokenwise.example/api/reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workloads: [makeWorkload({ name: "Confidential Chatbot Workload" })],
+          }),
+        }),
+        {
+          repository: failingRepo,
+          now: () => new Date("2026-12-20T12:00:00.000Z"),
+          nodeEnv: "production",
+        }
+      );
+
+      expect(response.status).toBe(500);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const loggedOutput = errorSpy.mock.calls[0].map(String).join(" ");
+      expect(loggedOutput).toContain("reports.insert");
+      expect(loggedOutput).toContain("42501");
+      expect(loggedOutput).toContain("403");
+      expect(loggedOutput).not.toContain("secret-project.supabase.co");
+      expect(loggedOutput).not.toContain("sb_secret_");
+      expect(loggedOutput).not.toContain("Confidential Chatbot Workload");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });

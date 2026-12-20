@@ -5,10 +5,12 @@ import {
 } from "@/lib/ai/rate-limit";
 import {
   DEFAULT_REPORT_READ_RATE_LIMIT_PER_MIN,
-  getServerEnv,
+  getRuntimeGuardEnv,
 } from "@/lib/env";
 import {
+  ReportPersistenceError,
   getDefaultReportsRepository,
+  logSafePersistenceError,
   type ReportsRepository,
 } from "@/lib/reports/repository";
 import { resolveRequestOrigin } from "@/lib/reports/reports-route-handler";
@@ -47,7 +49,7 @@ export async function handleManageReportSharePost(
   reportId: string,
   deps: ManageReportShareDependencies = {}
 ): Promise<NextResponse> {
-  const env = getServerEnv();
+  const env = getRuntimeGuardEnv();
   const rateLimiter =
     deps.rateLimiter ??
     (env.REPORT_READ_RATE_LIMIT_PER_MIN ===
@@ -81,7 +83,14 @@ export async function handleManageReportSharePost(
   let body: unknown;
   try {
     body = await request.json();
-  } catch {
+  } catch (err) {
+    if (!(err instanceof ReportPersistenceError)) {
+      logSafePersistenceError({
+        operation: "reports.share",
+        code: "UNEXPECTED_ERROR",
+        status: 500,
+      });
+    }
     return NextResponse.json(
       {
         error: {
@@ -225,7 +234,14 @@ export async function handleManageReportSharePost(
       status: 200,
       headers: PRIVATE_REPORT_RESPONSE_HEADERS,
     });
-  } catch {
+  } catch (err) {
+    if (!(err instanceof ReportPersistenceError)) {
+      logSafePersistenceError({
+        operation: "reports.share",
+        code: "UNEXPECTED_ERROR",
+        status: 500,
+      });
+    }
     return NextResponse.json(
       {
         error: {

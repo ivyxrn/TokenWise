@@ -13,9 +13,9 @@ import {
   FixedWindowRateLimiter,
   resolveClientIp,
 } from "@/lib/ai/rate-limit";
-import { getServerEnv } from "@/lib/env";
+import { getRuntimeGuardEnv } from "@/lib/env";
 
-const initialEnv = getServerEnv();
+const initialEnv = getRuntimeGuardEnv();
 const defaultRateLimiter = new FixedWindowRateLimiter(
   initialEnv.AI_INTAKE_RATE_LIMIT_PER_MIN
 );
@@ -35,7 +35,7 @@ export async function handleParseWorkloadPost(
   request: Request,
   deps: ParseRouteDependencies = {}
 ): Promise<NextResponse> {
-  const env = getServerEnv();
+  const env = getRuntimeGuardEnv();
   const rateLimiter = deps.rateLimiter ?? defaultRateLimiter;
   const budgetGuard = deps.budgetGuard ?? defaultBudgetGuard;
   const trustProxyHeaders =

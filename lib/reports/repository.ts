@@ -61,6 +61,36 @@ const REPORT_SELECT_COLUMNS = [
   "share_rotated_at",
 ].join(", ");
 
+export class ReportPersistenceError extends Error {
+  constructor(
+    public readonly operation: string,
+    public readonly errorCode: string | null,
+    public readonly httpStatus: number | null
+  ) {
+    super("Database operation failed.");
+    this.name = "ReportPersistenceError";
+  }
+}
+
+/**
+ * Logs only non-sensitive persistence failure metadata (`operation`, Postgres/PostgREST
+ * `code`, and HTTP `status`) — never credentials, URLs, error details, or report payloads.
+ */
+export function logSafePersistenceError(params: {
+  operation: string;
+  code: string | null;
+  status: number | null;
+}): void {
+  console.error(
+    "[TokenWise:reports]",
+    JSON.stringify({
+      operation: params.operation,
+      code: params.code,
+      status: params.status,
+    })
+  );
+}
+
 export class SupabaseReportsRepository implements ReportsRepository {
   constructor(private readonly client: SupabaseClient) {}
 
@@ -68,10 +98,19 @@ export class SupabaseReportsRepository implements ReportsRepository {
     const { report, shareTokenHash, managementTokenHash } = input;
     const validated = persistedCostReportV1Schema.safeParse(report);
     if (!validated.success) {
-      throw new Error("Refused to persist invalid report snapshot.");
+      logSafePersistenceError({
+        operation: "reports.insert.validate",
+        code: "INVALID_SNAPSHOT",
+        status: null,
+      });
+      throw new ReportPersistenceError(
+        "reports.insert.validate",
+        "INVALID_SNAPSHOT",
+        null
+      );
     }
 
-    const { error } = await this.client.from("reports").insert({
+    const { error, status } = await this.client.from("reports").insert({
       id: report.id,
       schema_version: report.schemaVersion,
       created_at: report.createdAt,
@@ -87,7 +126,14 @@ export class SupabaseReportsRepository implements ReportsRepository {
     });
 
     if (error) {
-      throw new Error("Database insert failed.");
+      const code = typeof error.code === "string" ? error.code : null;
+      const httpStatus = typeof status === "number" ? status : null;
+      logSafePersistenceError({
+        operation: "reports.insert",
+        code,
+        status: httpStatus,
+      });
+      throw new ReportPersistenceError("reports.insert", code, httpStatus);
     }
   }
 
@@ -97,14 +143,21 @@ export class SupabaseReportsRepository implements ReportsRepository {
       return null;
     }
 
-    const { data, error } = await this.client
+    const { data, error, status } = await this.client
       .from("reports")
       .select(REPORT_SELECT_COLUMNS)
       .eq("id", parsedId.data)
       .maybeSingle();
 
     if (error) {
-      throw new Error("Database lookup failed.");
+      const code = typeof error.code === "string" ? error.code : null;
+      const httpStatus = typeof status === "number" ? status : null;
+      logSafePersistenceError({
+        operation: "reports.select",
+        code,
+        status: httpStatus,
+      });
+      throw new ReportPersistenceError("reports.select", code, httpStatus);
     }
 
     return (data as StoredReportRow | null) ?? null;
@@ -119,7 +172,7 @@ export class SupabaseReportsRepository implements ReportsRepository {
       return false;
     }
 
-    const { data, error } = await this.client
+    const { data, error, status } = await this.client
       .from("reports")
       .update({
         share_revoked_at: params.revokedAt,
@@ -129,7 +182,14 @@ export class SupabaseReportsRepository implements ReportsRepository {
       .maybeSingle();
 
     if (error) {
-      throw new Error("Database revocation failed.");
+      const code = typeof error.code === "string" ? error.code : null;
+      const httpStatus = typeof status === "number" ? status : null;
+      logSafePersistenceError({
+        operation: "reports.revoke",
+        code,
+        status: httpStatus,
+      });
+      throw new ReportPersistenceError("reports.revoke", code, httpStatus);
     }
 
     return Boolean(data);
@@ -145,7 +205,7 @@ export class SupabaseReportsRepository implements ReportsRepository {
       return false;
     }
 
-    const { data, error } = await this.client
+    const { data, error, status } = await this.client
       .from("reports")
       .update({
         share_token_hash: params.newShareTokenHash,
@@ -157,7 +217,14 @@ export class SupabaseReportsRepository implements ReportsRepository {
       .maybeSingle();
 
     if (error) {
-      throw new Error("Database share rotation failed.");
+      const code = typeof error.code === "string" ? error.code : null;
+      const httpStatus = typeof status === "number" ? status : null;
+      logSafePersistenceError({
+        operation: "reports.rotate",
+        code,
+        status: httpStatus,
+      });
+      throw new ReportPersistenceError("reports.rotate", code, httpStatus);
     }
 
     return Boolean(data);
@@ -165,11 +232,20 @@ export class SupabaseReportsRepository implements ReportsRepository {
 }
 
 export function getDefaultReportsRepository(): ReportsRepository | null {
-  const client = createSupabaseAdminClient();
-  if (!client) {
+  try {
+    const client = createSupabaseAdminClient();
+    if (!client) {
+      return null;
+    }
+    return new SupabaseReportsRepository(client);
+  } catch {
+    logSafePersistenceError({
+      operation: "supabase.config",
+      code: "INVALID_SUPABASE_CONFIG",
+      status: 503,
+    });
     return null;
   }
-  return new SupabaseReportsRepository(client);
 }
 
 export type GuestReportLookupResult =

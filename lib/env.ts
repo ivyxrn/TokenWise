@@ -17,15 +17,36 @@ function optionalPositiveInt(fallback: number) {
     });
 }
 
+function isSupabaseRootProjectUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+    return normalizedPath === "" && parsed.search === "" && parsed.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+export const supabaseRootUrlSchema = z
+  .string()
+  .url("SUPABASE_URL must be a valid URL.")
+  .refine(isSupabaseRootProjectUrl, {
+    message:
+      "SUPABASE_URL must be the root Supabase project URL (for example https://your-project-ref.supabase.co), without /rest/v1/ or query parameters.",
+  });
+
 /**
  * Schema for server and public environment variables.
  * Kept optional at initialization time so client builds and unit tests
  * succeed even when external credentials are not configured.
  */
 export const envSchema = z.object({
-  NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
+  NEXT_PUBLIC_SUPABASE_URL: supabaseRootUrlSchema.optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
-  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_URL: supabaseRootUrlSchema.optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default(DEFAULT_GEMINI_MODEL),
@@ -42,6 +63,15 @@ export const envSchema = z.object({
     .optional()
     .transform((val) => val === "true"),
 });
+
+export const runtimeGuardEnvSchema = envSchema.omit({
+  NEXT_PUBLIC_SUPABASE_URL: true,
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: true,
+  SUPABASE_URL: true,
+  SUPABASE_SERVICE_ROLE_KEY: true,
+});
+
+export type RuntimeGuardEnv = z.infer<typeof runtimeGuardEnvSchema>;
 
 export type AppEnv = z.infer<typeof envSchema>;
 
@@ -69,6 +99,28 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
 
 export function getServerEnv(): AppEnv {
   return parseEnv(process.env);
+}
+
+/**
+ * Parses non-Supabase server settings (Gemini intake & proxy rate-limit flags)
+ * so AI intake and deterministic analysis remain available even if Supabase
+ * environment variables are misconfigured.
+ */
+export function getRuntimeGuardEnv(
+  source: Record<string, string | undefined> = process.env
+): RuntimeGuardEnv {
+  return runtimeGuardEnvSchema.parse({
+    GEMINI_API_KEY: source.GEMINI_API_KEY || undefined,
+    GEMINI_MODEL: source.GEMINI_MODEL || undefined,
+    AI_INTAKE_RATE_LIMIT_PER_MIN:
+      source.AI_INTAKE_RATE_LIMIT_PER_MIN || undefined,
+    AI_INTAKE_DAILY_LIMIT: source.AI_INTAKE_DAILY_LIMIT || undefined,
+    REPORT_CREATE_RATE_LIMIT_PER_MIN:
+      source.REPORT_CREATE_RATE_LIMIT_PER_MIN || undefined,
+    REPORT_READ_RATE_LIMIT_PER_MIN:
+      source.REPORT_READ_RATE_LIMIT_PER_MIN || undefined,
+    TRUSTED_PROXY_HEADERS: source.TRUSTED_PROXY_HEADERS || undefined,
+  });
 }
 
 export interface SupabaseServerConfig {

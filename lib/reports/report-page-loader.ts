@@ -4,7 +4,7 @@ import {
 } from "@/lib/ai/rate-limit";
 import {
   DEFAULT_REPORT_READ_RATE_LIMIT_PER_MIN,
-  getServerEnv,
+  getRuntimeGuardEnv,
 } from "@/lib/env";
 import {
   getPersistedReportForGuest,
@@ -39,7 +39,7 @@ export async function loadReportPageForRequest(params: {
   requestHeaders: Pick<Headers, "get">;
   deps?: LoadReportPageDependencies;
 }): Promise<LoadReportPageResult> {
-  const env = getServerEnv();
+  const env = getRuntimeGuardEnv();
   const deps = params.deps ?? {};
   const rateLimiter =
     deps.rateLimiter ??

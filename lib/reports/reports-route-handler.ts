@@ -8,10 +8,12 @@ import { analyzeWorkloadPortfolio } from "@/lib/cost-engine/analyze-workloads";
 import { buildPersistedCostReportV1 } from "@/lib/cost-engine/schemas";
 import {
   DEFAULT_REPORT_CREATE_RATE_LIMIT_PER_MIN,
-  getServerEnv,
+  getRuntimeGuardEnv,
 } from "@/lib/env";
 import {
+  ReportPersistenceError,
   getDefaultReportsRepository,
+  logSafePersistenceError,
   type ReportsRepository,
 } from "@/lib/reports/repository";
 import {
@@ -86,7 +88,7 @@ export async function handleCreateReportPost(
   request: Request,
   deps: CreateReportRouteDependencies = {}
 ): Promise<NextResponse> {
-  const env = getServerEnv();
+  const env = getRuntimeGuardEnv();
   const rateLimiter =
     deps.rateLimiter ??
     (env.REPORT_CREATE_RATE_LIMIT_PER_MIN ===
@@ -120,7 +122,14 @@ export async function handleCreateReportPost(
   let body: unknown;
   try {
     body = await request.json();
-  } catch {
+  } catch (err) {
+    if (!(err instanceof ReportPersistenceError)) {
+      logSafePersistenceError({
+        operation: "reports.create",
+        code: "UNEXPECTED_ERROR",
+        status: 500,
+      });
+    }
     return NextResponse.json(
       {
         error: {
@@ -226,7 +235,14 @@ export async function handleCreateReportPost(
       status: 201,
       headers: PRIVATE_REPORT_RESPONSE_HEADERS,
     });
-  } catch {
+  } catch (err) {
+    if (!(err instanceof ReportPersistenceError)) {
+      logSafePersistenceError({
+        operation: "reports.create",
+        code: "UNEXPECTED_ERROR",
+        status: 500,
+      });
+    }
     return NextResponse.json(
       {
         error: {
